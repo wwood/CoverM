@@ -200,7 +200,7 @@ pub struct StreamingNamedBamReader {
     processes: Vec<std::process::Child>,
     command_strings: Vec<String>,
     log_file_descriptions: Vec<String>,
-    log_files: Vec<tempfile::NamedTempFile>,
+    log_files: Vec<tempfile::TempPath>,
     num_detected_primary_alignments: u64,
     minimap2_log_file_index: Option<usize>,
 }
@@ -212,7 +212,7 @@ pub struct StreamingNamedBamReaderGenerator {
     pre_processes: Vec<std::process::Command>,
     command_strings: Vec<String>,
     log_file_descriptions: Vec<String>,
-    log_files: Vec<tempfile::NamedTempFile>,
+    log_files: Vec<tempfile::TempPath>,
     minimap2_log_file_index: Option<usize>,
 }
 
@@ -281,7 +281,7 @@ pub fn complete_processes(
     processes: Vec<std::process::Child>,
     command_strings: Vec<String>,
     log_file_descriptions: Vec<String>,
-    log_files: Vec<tempfile::NamedTempFile>,
+    log_files: Vec<impl AsRef<std::path::Path>>,
     tempdir: Option<TempDir>,
 ) {
     let mut failed_any = false;
@@ -326,13 +326,12 @@ pub fn complete_processes(
 // Reads bytes rather than a UTF-8 string since mapper stderr can contain non-UTF-8 output (e.g. progress characters).
 fn report_log_contents(
     log_file_descriptions: &[String],
-    log_files: Vec<tempfile::NamedTempFile>,
+    log_files: Vec<impl AsRef<std::path::Path>>,
     failed_any: bool,
 ) {
-    for (description, tf) in log_file_descriptions.iter().zip(log_files) {
-        let mut bytes = vec![];
-        match tf.into_file().read_to_end(&mut bytes) {
-            Ok(_) => {
+    for (description, log_file) in log_file_descriptions.iter().zip(log_files) {
+        match std::fs::read(log_file) {
+            Ok(bytes) => {
                 let contents = String::from_utf8_lossy(&bytes);
                 if failed_any {
                     error!("The STDERR for the {description:} part was: {contents}");
@@ -459,17 +458,20 @@ pub fn generate_named_bam_readers_from_reads(
     let mapping_log = tempfile::Builder::new()
         .prefix("coverm-mapping-log")
         .tempfile()
-        .unwrap_or_else(|_| panic!("Failed to create {:?} log tempfile", mapping_program));
+        .unwrap_or_else(|_| panic!("Failed to create {:?} log tempfile", mapping_program))
+        .into_temp_path();
     let samtools2_log = tempfile::Builder::new()
         .prefix("coverm-samtools2-log")
         .tempfile()
-        .expect("Failed to create second samtools log tempfile");
+        .expect("Failed to create second samtools log tempfile")
+        .into_temp_path();
     // tempfile does not need to be created but easier to create than get around
     // borrow checker.
     let samtools_view_cache_log = tempfile::Builder::new()
         .prefix("coverm-samtools-view-log")
         .tempfile()
-        .expect("Failed to create cache samtools view log tempfile");
+        .expect("Failed to create cache samtools view log tempfile")
+        .into_temp_path();
 
     let cached_bam_file_args = match cached_bam_file {
         Some(path) => {
@@ -485,7 +487,6 @@ pub fn generate_named_bam_readers_from_reads(
                 threads - 1,
                 path,
                 samtools_view_cache_log
-                    .path()
                     .to_str()
                     .expect("Failed to convert tempfile path to str")
             )
@@ -514,7 +515,6 @@ pub fn generate_named_bam_readers_from_reads(
         // Mapping program
         mapping_command,
         mapping_log
-            .path()
             .to_str()
             .expect("Failed to convert tempfile path to str"),
         // samtools
@@ -525,7 +525,6 @@ pub fn generate_named_bam_readers_from_reads(
             .expect("Failed to convert bwa_sort_prefix tempfile to str"),
         threads - 1,
         samtools2_log
-            .path()
             .to_str()
             .expect("Failed to convert tempfile path to str"),
         // Caching (or not)
@@ -689,7 +688,7 @@ pub struct StreamingFilteredNamedBamReader {
     processes: Vec<std::process::Child>,
     command_strings: Vec<String>,
     log_file_descriptions: Vec<String>,
-    log_files: Vec<tempfile::NamedTempFile>,
+    log_files: Vec<tempfile::TempPath>,
 }
 
 pub struct StreamingFilteredNamedBamReaderGenerator {
@@ -707,7 +706,7 @@ pub struct StreamingFilteredNamedBamReaderGenerator {
     min_percent_identity_pair: f32,
     min_aligned_percent_pair: f32,
     log_file_descriptions: Vec<String>,
-    log_files: Vec<tempfile::NamedTempFile>,
+    log_files: Vec<tempfile::TempPath>,
 }
 
 impl NamedBamReaderGenerator<StreamingFilteredNamedBamReader>
@@ -860,7 +859,7 @@ pub struct NamedBamMaker {
     processes: Vec<std::process::Child>,
     command_strings: Vec<String>,
     log_file_descriptions: Vec<String>,
-    log_files: Vec<tempfile::NamedTempFile>,
+    log_files: Vec<tempfile::TempPath>,
 }
 
 pub struct NamedBamMakerGenerator {
@@ -868,7 +867,7 @@ pub struct NamedBamMakerGenerator {
     pre_processes: Vec<std::process::Command>,
     command_strings: Vec<String>,
     log_file_descriptions: Vec<String>,
-    log_files: Vec<tempfile::NamedTempFile>,
+    log_files: Vec<tempfile::TempPath>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -886,17 +885,20 @@ pub fn generate_bam_maker_generator_from_reads(
     let mapping_log = tempfile::Builder::new()
         .prefix("coverm-mapping-log")
         .tempfile()
-        .unwrap_or_else(|_| panic!("Failed to create {:?} log tempfile", mapping_program));
+        .unwrap_or_else(|_| panic!("Failed to create {:?} log tempfile", mapping_program))
+        .into_temp_path();
     let samtools2_log = tempfile::Builder::new()
         .prefix("coverm-samtools2-log")
         .tempfile()
-        .expect("Failed to create second samtools log tempfile");
+        .expect("Failed to create second samtools log tempfile")
+        .into_temp_path();
     // tempfile does not need to be created but easier to create than get around
     // borrow checker.
     let samtools_view_cache_log = tempfile::Builder::new()
         .prefix("coverm-samtools-view-log")
         .tempfile()
-        .expect("Failed to create cache samtools view log tempfile");
+        .expect("Failed to create cache samtools view log tempfile")
+        .into_temp_path();
 
     let mapping_command = build_mapping_command(
         mapping_program,
@@ -920,7 +922,6 @@ pub fn generate_bam_maker_generator_from_reads(
         // Mapping program
         mapping_command,
         mapping_log
-            .path()
             .to_str()
             .expect("Failed to convert tempfile path to str"),
         // samtools
@@ -931,7 +932,6 @@ pub fn generate_bam_maker_generator_from_reads(
             .expect("Failed to convert bwa_sort_prefix tempfile to str"),
         threads - 1,
         samtools2_log
-            .path()
             .to_str()
             .expect("Failed to convert tempfile path to str"),
         // samtools view
@@ -942,7 +942,6 @@ pub fn generate_bam_maker_generator_from_reads(
         threads - 1,
         cached_bam_file,
         samtools_view_cache_log
-            .path()
             .to_str()
             .expect("Failed to convert tempfile path to str")
     );
@@ -1120,6 +1119,59 @@ pub fn build_mapping_command(
 mod tests {
     use super::*;
     use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn queued_mapping_generators_do_not_hold_log_file_descriptors() {
+        use mapping_index_maintenance::VanillaIndexStruct;
+
+        let index = VanillaIndexStruct::new("fixture.fasta");
+        let generators: Vec<_> = (0..128)
+            .map(|_| {
+                (
+                    generate_named_bam_readers_from_reads(
+                        MappingProgram::MINIMAP2_SR,
+                        &index,
+                        "fixture.fastq",
+                        None,
+                        ReadFormat::Single,
+                        1,
+                        Some("fixture.bam"),
+                        false,
+                        None,
+                        false,
+                    ),
+                    generate_bam_maker_generator_from_reads(
+                        MappingProgram::MINIMAP2_SR,
+                        &index,
+                        "fixture.fastq",
+                        None,
+                        ReadFormat::Single,
+                        1,
+                        "fixture.bam",
+                        false,
+                        None,
+                    ),
+                )
+            })
+            .collect();
+
+        let open_paths: std::collections::HashSet<_> = std::fs::read_dir("/proc/self/fd")
+            .unwrap()
+            .filter_map(|entry| std::fs::read_link(entry.ok()?.path()).ok())
+            .collect();
+        for (reader, maker) in &generators {
+            for path in reader.log_files.iter().chain(&maker.log_files) {
+                let path: &std::path::Path = path.as_ref();
+                assert!(path.is_file());
+                assert!(
+                    !open_paths.contains(&std::fs::canonicalize(path).unwrap()),
+                    "mapping log is still open: {:?}",
+                    path
+                );
+            }
+        }
+    }
 
     // Non-UTF-8 stderr bytes made read_to_string() error, which used to panic and hide the real mapping error.
     #[test]
