@@ -617,7 +617,7 @@ pub fn generate_named_sharded_bam_readers_from_reads(
         None => format!("> {fifo_path:?}"),
     };
 
-    let mapping_command = build_mapping_command(
+    let (mapping_command, bam_reads_converter) = build_mapping_command_for_reads(
         mapping_program,
         read_format,
         threads,
@@ -672,6 +672,11 @@ pub fn generate_named_sharded_bam_readers_from_reads(
         log_files.push(samtools_view_cache_log);
     }
 
+    // Must be started before the BAM output is opened below, since that blocks
+    // until the mapper has consumed all of its input reads.
+    if let Some(converter) = bam_reads_converter {
+        converter.start();
+    }
     debug!("Starting mapping processes");
     let pre_processes = vec![cmd];
     let command_strings = vec![format!("bash -c \"{}\"", cmd_string)];

@@ -4,6 +4,7 @@ use std::process;
 use std::sync::atomic::{compiler_fence, Ordering};
 use std::sync::OnceLock;
 
+use bam_reads::BamReadsToFastq;
 use filter::*;
 use mapping_index_maintenance::MappingIndex;
 use mapping_parameters::ReadFormat;
@@ -214,10 +215,16 @@ pub struct StreamingNamedBamReaderGenerator {
     log_file_descriptions: Vec<String>,
     log_files: Vec<tempfile::TempPath>,
     minimap2_log_file_index: Option<usize>,
+    bam_reads_converter: Option<BamReadsToFastq>,
 }
 
 impl NamedBamReaderGenerator<StreamingNamedBamReader> for StreamingNamedBamReaderGenerator {
     fn start(self) -> StreamingNamedBamReader {
+        // Must be started before the BAM output is opened below, since that
+        // blocks until the mapper has consumed all of its input reads.
+        if let Some(converter) = self.bam_reads_converter {
+            converter.start();
+        }
         debug!("Starting mapping processes");
         let mut processes = vec![];
         for (i, mut preprocess) in self.pre_processes.into_iter().enumerate() {
@@ -433,6 +440,56 @@ pub fn generate_named_bam_readers_from_bam_files(
         .collect()
 }
 
+/// Build the command to map the given reads. For reads supplied in BAM format,
+/// also return the converter which supplies them to the mapper as FASTQ, which
+/// must be started before (or at the same time as) the returned command.
+pub fn build_mapping_command_for_reads(
+    mapping_program: MappingProgram,
+    read_format: ReadFormat,
+    threads: u16,
+    read1_path: &str,
+    reference: &dyn MappingIndex,
+    read2_path: Option<&str>,
+    mapping_options: Option<&str>,
+) -> (String, Option<BamReadsToFastq>) {
+    match read_format {
+        ReadFormat::SingleBam | ReadFormat::InterleavedBam => {
+            let paired = matches!(read_format, ReadFormat::InterleavedBam);
+            let converter = BamReadsToFastq::new(read1_path, paired);
+            let mapping_command = build_mapping_command(
+                mapping_program,
+                if paired {
+                    ReadFormat::Interleaved
+                } else {
+                    ReadFormat::Single
+                },
+                threads,
+                converter
+                    .fastq_path()
+                    .to_str()
+                    .expect("Failed to convert named pipe path to str"),
+                reference,
+                None,
+                mapping_options,
+            );
+            let command = format!("{{ {}; {}; }}", mapping_command, converter.finish_command());
+            (command, Some(converter))
+        }
+        ReadFormat::Coupled | ReadFormat::Interleaved | ReadFormat::Single => (
+            build_mapping_command(
+                mapping_program,
+                read_format,
+                threads,
+                read1_path,
+                reference,
+                read2_path,
+                mapping_options,
+            ),
+            None,
+        ),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn generate_named_bam_readers_from_reads(
     mapping_program: MappingProgram,
@@ -494,7 +551,7 @@ pub fn generate_named_bam_readers_from_reads(
         None => format!("> {fifo_path:?}"),
     };
 
-    let mapping_command = build_mapping_command(
+    let (mapping_command, bam_reads_converter) = build_mapping_command_for_reads(
         mapping_program,
         read_format,
         threads,
@@ -582,6 +639,7 @@ pub fn generate_named_bam_readers_from_reads(
         log_file_descriptions: log_descriptions,
         log_files,
         minimap2_log_file_index,
+        bam_reads_converter,
     }
 }
 
@@ -707,12 +765,18 @@ pub struct StreamingFilteredNamedBamReaderGenerator {
     min_aligned_percent_pair: f32,
     log_file_descriptions: Vec<String>,
     log_files: Vec<tempfile::TempPath>,
+    bam_reads_converter: Option<BamReadsToFastq>,
 }
 
 impl NamedBamReaderGenerator<StreamingFilteredNamedBamReader>
     for StreamingFilteredNamedBamReaderGenerator
 {
     fn start(self) -> StreamingFilteredNamedBamReader {
+        // Must be started before the BAM output is opened below, since that
+        // blocks until the mapper has consumed all of its input reads.
+        if let Some(converter) = self.bam_reads_converter {
+            converter.start();
+        }
         debug!("Starting mapping processes");
         let mut processes = vec![];
         for mut preprocess in self.pre_processes {
@@ -846,6 +910,7 @@ pub fn generate_filtered_named_bam_readers_from_reads(
         min_aligned_length_pair,
         min_percent_identity_pair,
         min_aligned_percent_pair,
+        bam_reads_converter: streaming.bam_reads_converter,
     }
 }
 
@@ -868,6 +933,7 @@ pub struct NamedBamMakerGenerator {
     command_strings: Vec<String>,
     log_file_descriptions: Vec<String>,
     log_files: Vec<tempfile::TempPath>,
+    bam_reads_converter: Option<BamReadsToFastq>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -900,7 +966,7 @@ pub fn generate_bam_maker_generator_from_reads(
         .expect("Failed to create cache samtools view log tempfile")
         .into_temp_path();
 
-    let mapping_command = build_mapping_command(
+    let (mapping_command, bam_reads_converter) = build_mapping_command_for_reads(
         mapping_program,
         read_format,
         threads,
@@ -964,11 +1030,15 @@ pub fn generate_bam_maker_generator_from_reads(
         command_strings: vec![format!("bash -c \"{}\"", cmd_string)],
         log_file_descriptions: log_descriptions,
         log_files,
+        bam_reads_converter,
     }
 }
 
 impl NamedBamReaderGenerator<NamedBamMaker> for NamedBamMakerGenerator {
     fn start(self) -> NamedBamMaker {
+        if let Some(converter) = self.bam_reads_converter {
+            converter.start();
+        }
         debug!("Starting mapping processes");
         let mut processes = vec![];
         for (i, mut preprocess) in self.pre_processes.into_iter().enumerate() {
@@ -1027,8 +1097,8 @@ pub fn build_mapping_command(
         // interleaved pairs, so disable fragment mode. The long-read presets do
         // not use fragment mode, and paired input is rejected earlier.
         MappingProgram::RAMMAP_SR => match read_format {
-            ReadFormat::Single => "--frag no",
-            ReadFormat::Coupled | ReadFormat::Interleaved => "",
+            ReadFormat::Single | ReadFormat::SingleBam => "--frag no",
+            ReadFormat::Coupled | ReadFormat::Interleaved | ReadFormat::InterleavedBam => "",
         },
         MappingProgram::RAMMAP_ONT
         | MappingProgram::RAMMAP_PB
@@ -1036,19 +1106,23 @@ pub fn build_mapping_command(
         | MappingProgram::RAMMAP_LR_HQ
         | MappingProgram::RAMMAP_NO_PRESET => "",
         MappingProgram::BWA_MEM | MappingProgram::BWA_MEM2 => match read_format {
-            ReadFormat::Interleaved => "-p",
-            ReadFormat::Coupled | ReadFormat::Single => "",
+            ReadFormat::Interleaved | ReadFormat::InterleavedBam => "-p",
+            ReadFormat::Coupled | ReadFormat::Single | ReadFormat::SingleBam => "",
         },
         MappingProgram::STROBEALIGN => match read_format {
-            ReadFormat::Interleaved => "--interleaved",
-            ReadFormat::Coupled | ReadFormat::Single => "",
+            ReadFormat::Interleaved | ReadFormat::InterleavedBam => "--interleaved",
+            ReadFormat::Coupled | ReadFormat::Single | ReadFormat::SingleBam => "",
         },
     };
 
+    // Reads supplied as BAM are expected to have been converted to FASTQ by
+    // prepare_reads_for_mapping, so read1_path is the FASTQ path.
     let read_params2 = match read_format {
-        ReadFormat::Interleaved => format!("'{read1_path}'"),
         ReadFormat::Coupled => format!("'{}' '{}'", read1_path, read2_path.unwrap()),
-        ReadFormat::Single => format!("'{read1_path}'"),
+        ReadFormat::Interleaved
+        | ReadFormat::Single
+        | ReadFormat::InterleavedBam
+        | ReadFormat::SingleBam => format!("'{read1_path}'"),
     };
 
     format!(

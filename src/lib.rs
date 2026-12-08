@@ -1,4 +1,5 @@
 pub mod bam_generator;
+pub mod bam_reads;
 pub mod cli;
 pub mod contig;
 pub mod coverage_printer;

@@ -5349,6 +5349,137 @@ genome6~random_sequence_length_11003	0	0	0
         }
         assert_eq!(filtered_count, 0);
     }
+
+    const READS_BAM_MEAN_OUTPUT: &str =
+        "Contig\t7seqs.fna/reads_for_seq1_and_seq2.name_sorted.bam Mean
+genome1~random_sequence_length_11000\t0
+genome1~random_sequence_length_11010\t0
+genome2~seq1\t1.4117647
+genome3~random_sequence_length_11001\t0
+genome4~random_sequence_length_11002\t0
+genome5~seq2\t1.2435294
+genome6~random_sequence_length_11003\t0
+";
+
+    fn paired_input_reads_bam_test(mapper: &str) {
+        // Reads from a name-sorted BAM file give the same coverage as mapping
+        // the original FASTA reads.
+        Assert::main_binary()
+            .with_args(&[
+                "contig",
+                "--paired-input-reads-bam",
+                "tests/data/reads_for_seq1_and_seq2.name_sorted.bam",
+                "-r",
+                "tests/data/7seqs.fna",
+                "-p",
+                mapper,
+                "-m",
+                "mean",
+            ])
+            .succeeds()
+            .stdout()
+            .is(READS_BAM_MEAN_OUTPUT)
+            .unwrap();
+        Assert::main_binary()
+            .with_args(&[
+                "contig",
+                "--coupled",
+                "tests/data/reads_for_seq1_and_seq2.1.fq.gz",
+                "tests/data/reads_for_seq1_and_seq2.2.fq.gz",
+                "-r",
+                "tests/data/7seqs.fna",
+                "-p",
+                mapper,
+                "-m",
+                "mean",
+            ])
+            .succeeds()
+            .stdout()
+            .is(READS_BAM_MEAN_OUTPUT
+                .replace(
+                    "reads_for_seq1_and_seq2.name_sorted.bam",
+                    "reads_for_seq1_and_seq2.1.fq.gz",
+                )
+                .as_str())
+            .unwrap();
+    }
+
+    #[test]
+    fn test_paired_input_reads_bam_minimap2() {
+        // minimap2 is run with --split-prefix, so it reads the reads twice.
+        paired_input_reads_bam_test("minimap2-sr");
+    }
+
+    #[test]
+    fn test_paired_input_reads_bam_strobealign() {
+        // strobealign opens its reads input more than once.
+        paired_input_reads_bam_test("strobealign");
+    }
+
+    #[test]
+    fn test_single_input_reads_bam() {
+        // Single reads need not be in any particular order.
+        Assert::main_binary()
+            .with_args(&[
+                "contig",
+                "--single-input-reads-bam",
+                "tests/data/7seqs.reads_for_seq1_and_seq2.bam",
+                "-r",
+                "tests/data/7seqs.fna",
+                "-p",
+                "minimap2-sr",
+                "-m",
+                "mean",
+            ])
+            .succeeds()
+            .stdout()
+            .is(READS_BAM_MEAN_OUTPUT
+                .replace(
+                    "reads_for_seq1_and_seq2.name_sorted.bam",
+                    "7seqs.reads_for_seq1_and_seq2.bam",
+                )
+                .as_str())
+            .unwrap();
+    }
+
+    #[test]
+    fn test_paired_input_reads_bam_not_interleaved_fails() {
+        // A coordinate-sorted BAM file does not have mates adjacent.
+        Assert::main_binary()
+            .with_args(&[
+                "contig",
+                "--paired-input-reads-bam",
+                "tests/data/7seqs.reads_for_seq1_and_seq2.bam",
+                "-r",
+                "tests/data/7seqs.fna",
+                "-p",
+                "minimap2-sr",
+            ])
+            .fails()
+            .stderr()
+            .contains("must be interleaved")
+            .stdout()
+            .is("")
+            .unwrap();
+    }
+
+    #[test]
+    fn test_paired_input_reads_bam_long_read_preset_fails() {
+        Assert::main_binary()
+            .with_args(&[
+                "contig",
+                "--paired-input-reads-bam",
+                "tests/data/reads_for_seq1_and_seq2.name_sorted.bam",
+                "-r",
+                "tests/data/7seqs.fna",
+                "-p",
+                "minimap2-hifi",
+            ])
+            .fails()
+            .stderr()
+            .contains("Paired-end read input specified to be mapped with a long-read preset")
+            .unwrap();
+    }
 }
 
 // TODO: Add mismatching bases test

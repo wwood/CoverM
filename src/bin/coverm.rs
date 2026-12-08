@@ -1976,7 +1976,18 @@ fn build_cache_name_iter(m: &clap::ArgMatches) -> Option<std::vec::IntoIter<Stri
         let read1_count = read_paths_from_clap(m, "read1").len();
         let coupled_count = read_paths_from_clap(m, "coupled").len() / 2;
         let interleaved_count = read_paths_from_clap(m, "interleaved").len();
-        let expected = single_count + read1_count + coupled_count + interleaved_count;
+        let paired_bam_count = m
+            .get_many::<String>("paired-input-reads-bam")
+            .map_or(0, |v| v.len());
+        let single_bam_count = m
+            .get_many::<String>("single-input-reads-bam")
+            .map_or(0, |v| v.len());
+        let expected = single_count
+            + read1_count
+            + coupled_count
+            + interleaved_count
+            + paired_bam_count
+            + single_bam_count;
         if names.len() != expected {
             error!(
                 "--cache-unfiltered-bam-files specified {names_len} names but {expected} read sets were provided",
@@ -1993,12 +2004,19 @@ fn build_cache_name_iter(m: &clap::ArgMatches) -> Option<std::vec::IntoIter<Stri
         let coupled_names = names[idx..idx + coupled_count].to_vec();
         idx += coupled_count;
         let interleaved_names = names[idx..idx + interleaved_count].to_vec();
+        idx += interleaved_count;
+        let paired_bam_names = names[idx..idx + paired_bam_count].to_vec();
+        idx += paired_bam_count;
+        let single_bam_names = names[idx..idx + single_bam_count].to_vec();
 
+        // Same order as samples are iterated over in mapping_parameters.rs
         let mut iter_order = Vec::new();
         iter_order.extend(read1_names);
         iter_order.extend(coupled_names);
         iter_order.extend(interleaved_names);
         iter_order.extend(single_names);
+        iter_order.extend(paired_bam_names);
+        iter_order.extend(single_bam_names);
         Some(iter_order.into_iter())
     } else {
         None
