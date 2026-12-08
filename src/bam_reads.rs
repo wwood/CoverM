@@ -369,8 +369,9 @@ impl BamReadsToFastq {
 }
 
 /// Check that a reads BAM file can be opened, so that a missing or invalid
-/// file is reported before any mapping is done. Only regular files are opened,
-/// since a pipe can only be read once.
+/// file is reported before any mapping is done. It must be a regular file
+/// rather than e.g. a pipe, because some mappers read their input more than
+/// once (see [`BamReadsToFastq`]), so it is read once per pass.
 pub fn check_reads_bam_readable(path: &str) {
     match std::fs::metadata(path) {
         Ok(metadata) if metadata.is_file() => {
@@ -379,7 +380,14 @@ pub fn check_reads_bam_readable(path: &str) {
                 process::exit(1);
             }
         }
-        Ok(_) => {}
+        Ok(_) => {
+            error!(
+                "Reads BAM file {path} is not a regular file. Reads supplied in BAM \
+                format must be in a regular file, not e.g. a pipe or process \
+                substitution, since some mappers read their input more than once."
+            );
+            process::exit(1);
+        }
         Err(e) => {
             error!("Unable to open reads BAM file {path}: {e}");
             process::exit(1);

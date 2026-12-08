@@ -1,5 +1,6 @@
 use crate::bam_generator::{complete_processes, name_stoit};
-use crate::mapping_parameters::MappingParameters;
+use crate::bam_reads::BamReadsToFastq;
+use crate::mapping_parameters::{MappingParameters, ReadFormat};
 use crate::{coverage_printer, coverage_takers::*, OutputWriter};
 // use crate::mosdepth_genome_coverage_estimators::*;
 
@@ -21,6 +22,8 @@ pub fn strobealign_aemb_coverage(
 ) {
     let mut commands = vec![];
     let mut log_files = vec![];
+    // Converters for reads supplied in BAM format, one per command.
+    let mut bam_reads_converters: Vec<Option<BamReadsToFastq>> = vec![];
 
     let mut mapping_results: Vec<MappingResultStruct> = vec![];
     for p1 in mapping_parameters {
@@ -34,12 +37,31 @@ pub fn strobealign_aemb_coverage(
                 .prefix("coverm-strobealign-aemb-mapping-log")
                 .tempfile()
                 .unwrap_or_else(|_| panic!("Failed to create strobealign-aemb log tempfile"));
+            let bam_reads_converter = match p2.read_format {
+                ReadFormat::SingleBam => Some(BamReadsToFastq::new(p2.read1, false)),
+                ReadFormat::InterleavedBam => Some(BamReadsToFastq::new(p2.read1, true)),
+                ReadFormat::Coupled | ReadFormat::Interleaved | ReadFormat::Single => None,
+            };
+            let read1 = match &bam_reads_converter {
+                Some(converter) => converter
+                    .fastq_path()
+                    .to_str()
+                    .expect("Failed to convert named pipe path to str")
+                    .to_string(),
+                None => p2.read1.to_string(),
+            };
+            let reads_args = match p2.read_format {
+                ReadFormat::Coupled => format!("'{}' '{}'", read1, p2.read2.unwrap()),
+                ReadFormat::Interleaved | ReadFormat::InterleavedBam => {
+                    format!("--interleaved '{}'", read1)
+                }
+                ReadFormat::Single | ReadFormat::SingleBam => format!("'{}'", read1),
+            };
             let cmd = format!(
-                "strobealign --aemb -t {} '{}' '{}' '{}' > '{}' 2> '{}'",
+                "strobealign --aemb -t {} '{}' {} > '{}' 2> '{}'{}",
                 threads,
                 p2.reference,
-                p2.read1,
-                p2.read2.unwrap_or(""),
+                reads_args,
                 mapping_result
                     .path()
                     .to_str()
@@ -48,9 +70,14 @@ pub fn strobealign_aemb_coverage(
                     .path()
                     .to_str()
                     .expect("Failed to get strobealign-aemb log path"),
+                match &bam_reads_converter {
+                    Some(converter) => format!(" && {}", converter.finish_command()),
+                    None => "".to_string(),
+                },
             );
             log_files.push(mapping_log);
             commands.push(cmd);
+            bam_reads_converters.push(bam_reads_converter);
             mapping_results.push(MappingResultStruct {
                 tmpfile: mapping_result,
                 stoit_name: name_stoit(p2.reference, p2.read1, true),
@@ -60,7 +87,10 @@ pub fn strobealign_aemb_coverage(
 
     // Run each command in serial, and complete each process
     // before starting the next one.
-    for cmd_string in commands {
+    for (cmd_string, bam_reads_converter) in commands.into_iter().zip(bam_reads_converters) {
+        if let Some(converter) = bam_reads_converter {
+            converter.start();
+        }
         debug!("Queuing cmd_string: {cmd_string}");
         let mut cmd = std::process::Command::new("bash");
         cmd.arg("-c")

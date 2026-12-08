@@ -339,12 +339,14 @@ fn read_mapping_params_section() -> Section {
         files, or BAM files of reads mapped to another reference. Each read \
         must be immediately followed by its mate (as after 'samtools collate' \
         or 'samtools sort -n'), otherwise coverm exits with an error. \
-        Secondary and supplementary records are ignored.",
+        Secondary and supplementary records are ignored. Must be regular \
+        files, not pipes.",
         ))
         .option(Opt::new("PATH ..").long("--single-input-reads-bam").help(
             "BAM file(s) of unpaired reads for mapping, e.g. unaligned BAM \
         files, or BAM files of reads mapped to another reference. Secondary \
-        and supplementary records are ignored.",
+        and supplementary records are ignored. Must be regular files, not \
+        pipes.",
         ))
         .option(Opt::new("PATH").long("--paired-input-reads-bam-list").help(
             "File containing a list of BAM files of paired reads for mapping \
