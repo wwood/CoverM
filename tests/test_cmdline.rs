@@ -14,6 +14,41 @@ mod tests {
     use std::io::Write;
     use std::str;
 
+    // Path to a private copy of the coverm binary, for tests that run it
+    // directly rather than via assert_cli.
+    //
+    // CARGO_BIN_EXE_coverm points at target/debug/coverm, which every
+    // `cargo run` (as invoked by assert_cli's Assert::main_binary in
+    // concurrently running tests) deletes and re-hardlinks even when nothing
+    // was rebuilt. Spawning that path directly can therefore intermittently
+    // fail with NotFound. Copying it once to a location cargo never touches
+    // avoids the race; the copy itself is retried in case it hits the window.
+    fn coverm_bin() -> &'static std::path::Path {
+        static BIN: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+        BIN.get_or_init(|| {
+            // Copy to a per-process temporary name then atomically rename over
+            // a fixed path, so repeated test runs don't accumulate copies and
+            // concurrent test processes never see a partially written file.
+            let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("coverm-test-bin");
+            std::fs::create_dir_all(&dir).unwrap();
+            let dst = dir.join("coverm");
+            let tmp = dir.join(format!("coverm.{}", std::process::id()));
+            let mut attempts = 0;
+            loop {
+                match std::fs::copy(env!("CARGO_BIN_EXE_coverm"), &tmp) {
+                    Ok(_) => break,
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound && attempts < 50 => {
+                        attempts += 1;
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
+                    Err(e) => panic!("Failed to copy coverm binary for testing: {}", e),
+                }
+            }
+            std::fs::rename(&tmp, &dst).unwrap();
+            dst
+        })
+    }
+
     fn assert_equal_table(expected: &str, observed: &str) -> bool {
         // assert the first lines are the same
         let mut expected_lines = expected.lines();
@@ -501,7 +536,7 @@ mod tests {
                 "minimap2-sr",
             ];
             args.extend(extra);
-            let output = std::process::Command::new(env!("CARGO_BIN_EXE_coverm"))
+            let output = std::process::Command::new(coverm_bin())
                 .args(&args)
                 .output()
                 .unwrap();
@@ -520,7 +555,8 @@ mod tests {
         assert_eq!(default_stdout, stdout);
         assert!(
             stderr.contains("samtools sort -m 100M "),
-            "samtools sort was not given -m 100M: {stderr}"
+            "samtools sort was not given -m 100M: {}",
+            stderr
         );
     }
 
@@ -1261,7 +1297,7 @@ mod tests {
     // Run the built coverm binary directly (rather than via assert_cli) so the
     // printed stderr can be inspected. Returns (success, stdout, stderr).
     fn run_coverm(args: &[&str]) -> (bool, String, String) {
-        let output = std::process::Command::new(env!("CARGO_BIN_EXE_coverm"))
+        let output = std::process::Command::new(coverm_bin())
             .args(args)
             .output()
             .expect("Failed to run coverm binary");
@@ -1835,13 +1871,13 @@ genome6	0",
         // A BAM given as a pipe can only be read once, so the startup
         // readability check must not consume it before it is processed.
         let bam = "tests/data/7seqs.reads_for_seq1_and_seq2.bam";
-        let expected = std::process::Command::new(env!("CARGO_BIN_EXE_coverm"))
+        let expected = std::process::Command::new(coverm_bin())
             .args(["contig", "-b", bam])
             .output()
             .unwrap();
         assert!(expected.status.success());
 
-        let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_coverm"))
+        let mut child = std::process::Command::new(coverm_bin())
             .args(["contig", "-b", "/dev/stdin"])
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
@@ -3580,7 +3616,7 @@ genome6~random_sequence_length_11003	0	0	0
         // Galah's help text cross-references other arguments by name. These must
         // be CoverM's prefixed names, not galah's own.
         for subcommand in ["genome", "makedb"] {
-            let output = std::process::Command::new(env!("CARGO_BIN_EXE_coverm"))
+            let output = std::process::Command::new(coverm_bin())
                 .args([subcommand, "--full-help-roff"])
                 .output()
                 .unwrap();

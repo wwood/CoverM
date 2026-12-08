@@ -3065,7 +3065,8 @@ mod tests {
         ] {
             assert!(
                 parse_sort_memory(invalid).is_err(),
-                "'{invalid}' should be rejected"
+                "'{}' should be rejected",
+                invalid
             );
         }
     }
