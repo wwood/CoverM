@@ -346,6 +346,14 @@ fn read_mapping_params_section() -> Section {
         files, or BAM files of reads mapped to another reference. Secondary \
         and supplementary records are ignored.",
         ))
+        .option(Opt::new("PATH").long("--paired-input-reads-bam-list").help(
+            "File containing a list of BAM files of paired reads for mapping \
+        (see --paired-input-reads-bam), one per line.",
+        ))
+        .option(Opt::new("PATH").long("--single-input-reads-bam-list").help(
+            "File containing a list of BAM files of unpaired reads for mapping \
+        (see --single-input-reads-bam), one per line.",
+        ))
 }
 
 fn add_help_options(manual: Manual) -> Manual {
@@ -1120,7 +1128,7 @@ pub fn contig_full_help() -> Manual {
                 Opt::new("FILE")
                     .long("--cache-unfiltered-bam-files")
                     .help(
-                        "Output BAM files generated during alignment to these files. The order of files should correspond to: single-ended reads (--single), -1/-2, --coupled, --interleaved, --paired-input-reads-bam, --single-input-reads-bam. [default: not used]",
+                        "Output BAM files generated during alignment to these files. The order of files should correspond to: single-ended reads (--single), -1/-2, --coupled, --interleaved, --paired-input-reads-bam, --single-input-reads-bam (each followed by those in the corresponding --*-list file). [default: not used]",
                     ),
             )
             .flag(
@@ -1413,7 +1421,7 @@ pub fn genome_full_help() -> Manual {
                 Opt::new("FILE")
                     .long("--cache-unfiltered-bam-files")
                     .help(
-                        "Output BAM files generated during alignment to these files. The order of files should correspond to: single-ended reads (--single), -1/-2, --coupled, --interleaved, --paired-input-reads-bam, --single-input-reads-bam. [default: not used]",
+                        "Output BAM files generated during alignment to these files. The order of files should correspond to: single-ended reads (--single), -1/-2, --coupled, --interleaved, --paired-input-reads-bam, --single-input-reads-bam (each followed by those in the corresponding --*-list file). [default: not used]",
                     ),
             )
             .flag(
@@ -1714,6 +1722,8 @@ Ben J. Woodcroft <benjwoodcroft near gmail.com>
                             "single-list",
                             "paired-input-reads-bam",
                             "single-input-reads-bam",
+                            "paired-input-reads-bam-list",
+                            "single-input-reads-bam-list",
                             "full-help",
                             "full-help-roff",
                         ])
@@ -1738,6 +1748,8 @@ Ben J. Woodcroft <benjwoodcroft near gmail.com>
                             "single-list",
                             "paired-input-reads-bam",
                             "single-input-reads-bam",
+                            "paired-input-reads-bam-list",
+                            "single-input-reads-bam-list",
                             "full-help",
                             "full-help-roff",
                         ])
@@ -1760,6 +1772,8 @@ Ben J. Woodcroft <benjwoodcroft near gmail.com>
                             "single-list",
                             "paired-input-reads-bam",
                             "single-input-reads-bam",
+                            "paired-input-reads-bam-list",
+                            "single-input-reads-bam-list",
                             "full-help",
                             "full-help-roff",
                         ])
@@ -1781,6 +1795,8 @@ Ben J. Woodcroft <benjwoodcroft near gmail.com>
                             "single-list",
                             "paired-input-reads-bam",
                             "single-input-reads-bam",
+                            "paired-input-reads-bam-list",
+                            "single-input-reads-bam-list",
                             "full-help",
                             "full-help-roff",
                         ])
@@ -1802,6 +1818,8 @@ Ben J. Woodcroft <benjwoodcroft near gmail.com>
                             "single-list",
                             "paired-input-reads-bam",
                             "single-input-reads-bam",
+                            "paired-input-reads-bam-list",
+                            "single-input-reads-bam-list",
                             "full-help",
                             "full-help-roff",
                         ])
@@ -1854,6 +1872,20 @@ Ben J. Woodcroft <benjwoodcroft near gmail.com>
                 .arg(
                     Arg::new("single-input-reads-bam")
                         .long("single-input-reads-bam")
+                        .action(clap::ArgAction::Append)
+                        .num_args(1..)
+                        .conflicts_with("bam-files"),
+                )
+                .arg(
+                    Arg::new("paired-input-reads-bam-list")
+                        .long("paired-input-reads-bam-list")
+                        .action(clap::ArgAction::Append)
+                        .num_args(1..)
+                        .conflicts_with("bam-files"),
+                )
+                .arg(
+                    Arg::new("single-input-reads-bam-list")
+                        .long("single-input-reads-bam-list")
                         .action(clap::ArgAction::Append)
                         .num_args(1..)
                         .conflicts_with("bam-files"),
@@ -2278,6 +2310,8 @@ Ben J. Woodcroft <benjwoodcroft near gmail.com>
                             "single-list",
                             "paired-input-reads-bam",
                             "single-input-reads-bam",
+                            "paired-input-reads-bam-list",
+                            "single-input-reads-bam-list",
                             "full-help",
                             "full-help-roff",
                         ])
@@ -2300,6 +2334,8 @@ Ben J. Woodcroft <benjwoodcroft near gmail.com>
                             "single-list",
                             "paired-input-reads-bam",
                             "single-input-reads-bam",
+                            "paired-input-reads-bam-list",
+                            "single-input-reads-bam-list",
                             "full-help",
                             "full-help-roff",
                         ])
@@ -2322,6 +2358,8 @@ Ben J. Woodcroft <benjwoodcroft near gmail.com>
                             "single-list",
                             "paired-input-reads-bam",
                             "single-input-reads-bam",
+                            "paired-input-reads-bam-list",
+                            "single-input-reads-bam-list",
                             "full-help",
                             "full-help-roff",
                         ])
@@ -2343,6 +2381,8 @@ Ben J. Woodcroft <benjwoodcroft near gmail.com>
                             "single-list",
                             "paired-input-reads-bam",
                             "single-input-reads-bam",
+                            "paired-input-reads-bam-list",
+                            "single-input-reads-bam-list",
                             "full-help",
                             "full-help-roff",
                         ])
@@ -2364,6 +2404,8 @@ Ben J. Woodcroft <benjwoodcroft near gmail.com>
                             "single-list",
                             "paired-input-reads-bam",
                             "single-input-reads-bam",
+                            "paired-input-reads-bam-list",
+                            "single-input-reads-bam-list",
                             "full-help",
                             "full-help-roff",
                         ])
@@ -2416,6 +2458,20 @@ Ben J. Woodcroft <benjwoodcroft near gmail.com>
                 .arg(
                     Arg::new("single-input-reads-bam")
                         .long("single-input-reads-bam")
+                        .action(clap::ArgAction::Append)
+                        .num_args(1..)
+                        .conflicts_with("bam-files"),
+                )
+                .arg(
+                    Arg::new("paired-input-reads-bam-list")
+                        .long("paired-input-reads-bam-list")
+                        .action(clap::ArgAction::Append)
+                        .num_args(1..)
+                        .conflicts_with("bam-files"),
+                )
+                .arg(
+                    Arg::new("single-input-reads-bam-list")
+                        .long("single-input-reads-bam-list")
                         .action(clap::ArgAction::Append)
                         .num_args(1..)
                         .conflicts_with("bam-files"),
@@ -2785,6 +2841,8 @@ Ben J. Woodcroft <benjwoodcroft near gmail.com>
                             "single-list",
                             "paired-input-reads-bam",
                             "single-input-reads-bam",
+                            "paired-input-reads-bam-list",
+                            "single-input-reads-bam-list",
                             "full-help",
                             "full-help-roff",
                         ]),
@@ -2805,6 +2863,8 @@ Ben J. Woodcroft <benjwoodcroft near gmail.com>
                             "single-list",
                             "paired-input-reads-bam",
                             "single-input-reads-bam",
+                            "paired-input-reads-bam-list",
+                            "single-input-reads-bam-list",
                             "full-help",
                             "full-help-roff",
                         ]),
@@ -2825,6 +2885,8 @@ Ben J. Woodcroft <benjwoodcroft near gmail.com>
                             "single-list",
                             "paired-input-reads-bam",
                             "single-input-reads-bam",
+                            "paired-input-reads-bam-list",
+                            "single-input-reads-bam-list",
                             "full-help",
                             "full-help-roff",
                         ]),
@@ -2844,6 +2906,8 @@ Ben J. Woodcroft <benjwoodcroft near gmail.com>
                             "single-list",
                             "paired-input-reads-bam",
                             "single-input-reads-bam",
+                            "paired-input-reads-bam-list",
+                            "single-input-reads-bam-list",
                             "full-help",
                             "full-help-roff",
                         ]),
@@ -2863,6 +2927,8 @@ Ben J. Woodcroft <benjwoodcroft near gmail.com>
                             "single-list",
                             "paired-input-reads-bam",
                             "single-input-reads-bam",
+                            "paired-input-reads-bam-list",
+                            "single-input-reads-bam-list",
                             "full-help",
                             "full-help-roff",
                         ]),
@@ -2908,6 +2974,18 @@ Ben J. Woodcroft <benjwoodcroft near gmail.com>
                 .arg(
                     Arg::new("single-input-reads-bam")
                         .long("single-input-reads-bam")
+                        .action(clap::ArgAction::Append)
+                        .num_args(1..),
+                )
+                .arg(
+                    Arg::new("paired-input-reads-bam-list")
+                        .long("paired-input-reads-bam-list")
+                        .action(clap::ArgAction::Append)
+                        .num_args(1..),
+                )
+                .arg(
+                    Arg::new("single-input-reads-bam-list")
+                        .long("single-input-reads-bam-list")
                         .action(clap::ArgAction::Append)
                         .num_args(1..),
                 )
