@@ -6,6 +6,7 @@ use tempfile::NamedTempFile;
 
 use bam_generator::is_long_read_only_preset;
 use bam_generator::MappingProgram;
+use bam_reads::check_reads_bam_readable;
 use mapping_index_maintenance::check_reference_existence;
 
 #[derive(Clone, Debug)]
@@ -13,6 +14,19 @@ pub enum ReadFormat {
     Coupled,
     Interleaved,
     Single,
+    /// Single-end reads supplied in a BAM file, converted to FASTQ before
+    /// mapping.
+    SingleBam,
+    /// Interleaved paired reads supplied in a BAM file, converted to FASTQ
+    /// before mapping.
+    InterleavedBam,
+}
+
+impl ReadFormat {
+    /// Whether the reads are supplied in a BAM file rather than FASTA/Q.
+    pub fn is_bam(&self) -> bool {
+        matches!(self, ReadFormat::SingleBam | ReadFormat::InterleavedBam)
+    }
 }
 
 /// Return the read file paths specified directly with `arg_id` (e.g.
@@ -75,6 +89,8 @@ pub struct MappingParameters<'a> {
     read2: Vec<&'a str>,
     interleaved: Vec<&'a str>,
     unpaired: Vec<&'a str>,
+    paired_bam: Vec<&'a str>,
+    single_bam: Vec<&'a str>,
     iter_reference_index: usize,
     mapping_options: Option<&'a str>,
 }
@@ -124,9 +140,18 @@ impl<'a> MappingParameters<'a> {
 
         let interleaved = read_paths_from_clap(m, "interleaved");
         let unpaired = read_paths_from_clap(m, "single");
+        let paired_bam: Vec<&str> = m
+            .get_many::<String>("paired-input-reads-bam")
+            .map_or(vec![], |v| v.map(|s| s.as_str()).collect());
+        let single_bam: Vec<&str> = m
+            .get_many::<String>("single-input-reads-bam")
+            .map_or(vec![], |v| v.map(|s| s.as_str()).collect());
+        for path in paired_bam.iter().chain(single_bam.iter()) {
+            check_reads_bam_readable(path);
+        }
 
         if is_long_read_only_preset(mapping_program) {
-            if !read1.is_empty() || !interleaved.is_empty() {
+            if !read1.is_empty() || !interleaved.is_empty() || !paired_bam.is_empty() {
                 error!(
                     "Paired-end read input specified to be mapped \
                     with a long-read preset (e.g. minimap2-ont, minimap2-lr-hq, \
@@ -137,11 +162,14 @@ impl<'a> MappingParameters<'a> {
                 );
                 process::exit(1);
             }
-        } else if matches!(mapping_program, MappingProgram::MINIBWA) && !interleaved.is_empty() {
+        } else if matches!(mapping_program, MappingProgram::MINIBWA)
+            && (!interleaved.is_empty() || !paired_bam.is_empty())
+        {
             error!(
-                "Interleaved read input was specified to be mapped with minibwa, \
-                but minibwa has no interleaved-pairing option. Supply the reads as \
-                coupled pairs (with -1/-2 or --coupled) instead."
+                "Interleaved read input (--interleaved or --paired-input-reads-bam) \
+                was specified to be mapped with minibwa, but minibwa has no \
+                interleaved-pairing option. Supply the reads as coupled pairs \
+                (with -1/-2 or --coupled) instead."
             );
             process::exit(1);
         }
@@ -192,6 +220,8 @@ impl<'a> MappingParameters<'a> {
             read2,
             interleaved,
             unpaired,
+            paired_bam,
+            single_bam,
             iter_reference_index: 0,
             mapping_options: mapping_options.map(|x| &**x),
         }
@@ -208,6 +238,12 @@ impl<'a> MappingParameters<'a> {
         for s in self.unpaired.iter() {
             to_return.push((s, None))
         }
+        for s in self.paired_bam.iter() {
+            to_return.push((s, None))
+        }
+        for s in self.single_bam.iter() {
+            to_return.push((s, None))
+        }
         to_return
     }
 }
@@ -219,16 +255,24 @@ pub struct SingleReferenceMappingParameters<'a> {
     read2: Vec<&'a str>,
     interleaved: Vec<&'a str>,
     unpaired: Vec<&'a str>,
+    paired_bam: Vec<&'a str>,
+    single_bam: Vec<&'a str>,
     mapping_options: Option<&'a str>,
 
     iter_read_pair_index: usize,
     iter_interleaved_index: usize,
     iter_unpaired_index: usize,
+    iter_paired_bam_index: usize,
+    iter_single_bam_index: usize,
 }
 
 impl<'a> SingleReferenceMappingParameters<'a> {
     pub fn len(&self) -> usize {
-        self.read1.len() + self.interleaved.len() + self.unpaired.len()
+        self.read1.len()
+            + self.interleaved.len()
+            + self.unpaired.len()
+            + self.paired_bam.len()
+            + self.single_bam.len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -250,10 +294,14 @@ impl<'a> Iterator for MappingParameters<'a> {
                 read2: self.read2.clone(),
                 interleaved: self.interleaved.clone(),
                 unpaired: self.unpaired.clone(),
+                paired_bam: self.paired_bam.clone(),
+                single_bam: self.single_bam.clone(),
                 mapping_options: self.mapping_options,
                 iter_read_pair_index: 0,
                 iter_interleaved_index: 0,
                 iter_unpaired_index: 0,
+                iter_paired_bam_index: 0,
+                iter_single_bam_index: 0,
             })
         } else {
             None
@@ -294,6 +342,28 @@ impl<'a> Iterator for SingleReferenceMappingParameters<'a> {
                 reference: self.reference,
                 read_format: ReadFormat::Single,
                 read1: self.unpaired[i],
+                read2: None,
+                threads: self.threads,
+                mapping_options: self.mapping_options,
+            })
+        } else if self.iter_paired_bam_index < self.paired_bam.len() {
+            let i = self.iter_paired_bam_index;
+            self.iter_paired_bam_index += 1;
+            Some(OneSampleMappingParameters {
+                reference: self.reference,
+                read_format: ReadFormat::InterleavedBam,
+                read1: self.paired_bam[i],
+                read2: None,
+                threads: self.threads,
+                mapping_options: self.mapping_options,
+            })
+        } else if self.iter_single_bam_index < self.single_bam.len() {
+            let i = self.iter_single_bam_index;
+            self.iter_single_bam_index += 1;
+            Some(OneSampleMappingParameters {
+                reference: self.reference,
+                read_format: ReadFormat::SingleBam,
+                read1: self.single_bam[i],
                 read2: None,
                 threads: self.threads,
                 mapping_options: self.mapping_options,
