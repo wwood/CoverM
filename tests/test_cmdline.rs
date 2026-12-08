@@ -5510,7 +5510,8 @@ genome6~random_sequence_length_11003\t0\t0
     #[test]
     fn test_input_reads_bam_not_regular_file_fails() {
         // The BAM file may be read more than once, so e.g. pipes are rejected.
-        // A directory fails the same check.
+        // A directory fails the same check. The mapper is specified since the
+        // default, strobealign, is not installed in macOS CI.
         Assert::main_binary()
             .with_args(&[
                 "contig",
@@ -5518,6 +5519,8 @@ genome6~random_sequence_length_11003\t0\t0
                 "tests/data",
                 "-r",
                 "tests/data/7seqs.fna",
+                "-p",
+                "minimap2-sr",
             ])
             .fails()
             .stderr()
