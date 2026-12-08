@@ -140,12 +140,8 @@ impl<'a> MappingParameters<'a> {
 
         let interleaved = read_paths_from_clap(m, "interleaved");
         let unpaired = read_paths_from_clap(m, "single");
-        let paired_bam: Vec<&str> = m
-            .get_many::<String>("paired-input-reads-bam")
-            .map_or(vec![], |v| v.map(|s| s.as_str()).collect());
-        let single_bam: Vec<&str> = m
-            .get_many::<String>("single-input-reads-bam")
-            .map_or(vec![], |v| v.map(|s| s.as_str()).collect());
+        let paired_bam = read_paths_from_clap(m, "paired-input-reads-bam");
+        let single_bam = read_paths_from_clap(m, "single-input-reads-bam");
         for path in paired_bam.iter().chain(single_bam.iter()) {
             check_reads_bam_readable(path);
         }

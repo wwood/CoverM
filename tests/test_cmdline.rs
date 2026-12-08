@@ -5443,6 +5443,49 @@ genome6~random_sequence_length_11003\t0
     }
 
     #[test]
+    fn test_input_reads_bam_lists() {
+        let td = tempfile::TempDir::new().unwrap();
+        let paired_list = td.path().join("paired.txt");
+        std::fs::write(
+            &paired_list,
+            "tests/data/reads_for_seq1_and_seq2.name_sorted.bam\n",
+        )
+        .unwrap();
+        let single_list = td.path().join("single.txt");
+        std::fs::write(
+            &single_list,
+            "tests/data/7seqs.reads_for_seq1_and_seq2.bam\n",
+        )
+        .unwrap();
+        Assert::main_binary()
+            .with_args(&[
+                "contig",
+                "--paired-input-reads-bam-list",
+                paired_list.to_str().unwrap(),
+                "--single-input-reads-bam-list",
+                single_list.to_str().unwrap(),
+                "-r",
+                "tests/data/7seqs.fna",
+                "-p",
+                "minimap2-sr",
+                "-m",
+                "mean",
+            ])
+            .succeeds()
+            .stdout()
+            .is("Contig\t7seqs.fna/reads_for_seq1_and_seq2.name_sorted.bam Mean\t7seqs.fna/7seqs.reads_for_seq1_and_seq2.bam Mean
+genome1~random_sequence_length_11000\t0\t0
+genome1~random_sequence_length_11010\t0\t0
+genome2~seq1\t1.4117647\t1.4117647
+genome3~random_sequence_length_11001\t0\t0
+genome4~random_sequence_length_11002\t0\t0
+genome5~seq2\t1.2435294\t1.2435294
+genome6~random_sequence_length_11003\t0\t0
+")
+            .unwrap();
+    }
+
+    #[test]
     fn test_paired_input_reads_bam_not_interleaved_fails() {
         // A coordinate-sorted BAM file does not have mates adjacent.
         Assert::main_binary()

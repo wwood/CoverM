@@ -1976,12 +1976,8 @@ fn build_cache_name_iter(m: &clap::ArgMatches) -> Option<std::vec::IntoIter<Stri
         let read1_count = read_paths_from_clap(m, "read1").len();
         let coupled_count = read_paths_from_clap(m, "coupled").len() / 2;
         let interleaved_count = read_paths_from_clap(m, "interleaved").len();
-        let paired_bam_count = m
-            .get_many::<String>("paired-input-reads-bam")
-            .map_or(0, |v| v.len());
-        let single_bam_count = m
-            .get_many::<String>("single-input-reads-bam")
-            .map_or(0, |v| v.len());
+        let paired_bam_count = read_paths_from_clap(m, "paired-input-reads-bam").len();
+        let single_bam_count = read_paths_from_clap(m, "single-input-reads-bam").len();
         let expected = single_count
             + read1_count
             + coupled_count
