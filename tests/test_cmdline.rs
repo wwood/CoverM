@@ -5486,6 +5486,46 @@ genome6~random_sequence_length_11003\t0\t0
     }
 
     #[test]
+    fn test_paired_input_reads_bam_strobealign_aemb() {
+        // strobealign-aemb runs strobealign itself rather than via the usual
+        // mapping pipeline, so must also convert the reads.
+        Assert::main_binary()
+            .with_args(&[
+                "contig",
+                "--paired-input-reads-bam",
+                "tests/data/reads_for_seq1_and_seq2.name_sorted.bam",
+                "-r",
+                "tests/data/7seqs.fna",
+                "-m",
+                "strobealign-aemb",
+            ])
+            .succeeds()
+            .stdout()
+            .contains("genome2~seq1\t1.2\n")
+            .stdout()
+            .contains("genome5~seq2\t1.2\n")
+            .unwrap();
+    }
+
+    #[test]
+    fn test_input_reads_bam_not_regular_file_fails() {
+        // The BAM file may be read more than once, so e.g. pipes are rejected.
+        // A directory fails the same check.
+        Assert::main_binary()
+            .with_args(&[
+                "contig",
+                "--paired-input-reads-bam",
+                "tests/data",
+                "-r",
+                "tests/data/7seqs.fna",
+            ])
+            .fails()
+            .stderr()
+            .contains("is not a regular file")
+            .unwrap();
+    }
+
+    #[test]
     fn test_paired_input_reads_bam_not_interleaved_fails() {
         // A coordinate-sorted BAM file does not have mates adjacent.
         Assert::main_binary()
