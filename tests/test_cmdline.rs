@@ -151,7 +151,7 @@ mod tests {
             .with_args(&[
                 "filter",
                 "--min-read-percent-identity-pair",
-                "0.99",
+                "0.995",
                 "-b",
                 "tests/data/2seqs.bad_read.1.bam",
                 "-o",
