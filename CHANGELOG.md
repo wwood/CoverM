@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix read filtering so that deletions are no longer counted as aligned bases for single reads, which allowed `--min-read-aligned-percent` values over 100% and slightly inflated `--min-read-aligned-length`. Percent identity now consistently uses alignment columns (aligned read bases plus deletions, matching how NM counts edits) for both single reads and pairs; previously pairs excluded deletions, giving slightly lower identities. Thanks Bowen Jin for the report
 - Fix `-m strobealign-aemb` with `--interleaved` reads, which were mapped as single-end because strobealign was not given `--interleaved`
 - Add `--paired-input-reads-bam` and `--single-input-reads-bam` (and `--*-list` versions) to map reads supplied in BAM format (e.g. unaligned BAM files) without first converting them to FASTA/Q. Paired reads must be interleaved, with each read immediately followed by its mate (e.g. after `samtools collate` or `samtools sort -n`); otherwise coverm exits with an error. Secondary and supplementary records are ignored
 - Use galah 0.7 from crates.io instead of the git version, and build the `--dereplication-*` arguments with galah's shared argument builders rather than copies. Dereplication option descriptions in `--full-help` now refer to the `--dereplication-*` names (e.g. `--dereplication-small-contigs`) instead of galah's own. `--dereplication-small-contigs`/`--dereplication-large-contigs` now require `--dereplication-cluster-contigs`, and are mutually exclusive

@@ -255,27 +255,43 @@ fn single_read_passes_filter(
 
     let edit_distance1 = nm(record);
 
-    let mut aligned: u32 = 0;
-    for cig in record.cigar().iter() {
-        match cig {
-            Cigar::Match(i) | Cigar::Ins(i) | Cigar::Del(i) | Cigar::Diff(i) | Cigar::Equal(i) => {
-                aligned += i;
-            }
-            _ => {}
-        }
-    }
+    let (aligned, alignment_columns) = aligned_lengths(record);
 
     debug!(
         "num_bases {}, distance {}, perc id {}, percent aligned {}",
         aligned,
         edit_distance1,
-        1.0 - edit_distance1 as f32 / aligned as f32,
+        1.0 - edit_distance1 as f32 / alignment_columns as f32,
         aligned as f32 / record.seq().len() as f32
     );
 
     aligned >= min_aligned_length_single
         && aligned as f32 / record.seq().len() as f32 >= min_aligned_percent_single
-        && 1.0 - edit_distance1 as f32 / aligned as f32 >= min_percent_identity_single
+        && 1.0 - edit_distance1 as f32 / alignment_columns as f32 >= min_percent_identity_single
+}
+
+/// Returns (aligned read bases, alignment columns) for a record.
+///
+/// Aligned read bases count only bases from the read itself (M, I, =, X), so
+/// they never exceed the read length; these are used for the minimum aligned
+/// length and aligned percent thresholds. Alignment columns additionally
+/// include deleted reference bases (D), which matches how NM counts edits, and
+/// are used as the denominator for percent identity.
+fn aligned_lengths(record: &bam::Record) -> (u32, u32) {
+    let mut aligned: u32 = 0;
+    let mut deleted: u32 = 0;
+    for cig in record.cigar().iter() {
+        match cig {
+            Cigar::Match(i) | Cigar::Ins(i) | Cigar::Diff(i) | Cigar::Equal(i) => {
+                aligned += i;
+            }
+            Cigar::Del(i) => {
+                deleted += i;
+            }
+            _ => {}
+        }
+    }
+    (aligned, aligned + deleted)
 }
 
 fn read_pair_passes_filter(
@@ -298,40 +314,25 @@ fn read_pair_passes_filter(
     let edit_distance1 = nm(record1);
     let edit_distance2 = nm(record2);
 
-    let mut aligned_length1: u32 = 0;
-    for cig in record1.cigar().iter() {
-        match cig {
-            Cigar::Match(i) | Cigar::Ins(i) | Cigar::Diff(i) | Cigar::Equal(i) => {
-                aligned_length1 += i;
-            }
-            _ => {}
-        }
-    }
-    let mut aligned_length2: u32 = 0;
-    for cig in record2.cigar().iter() {
-        match cig {
-            Cigar::Match(i) | Cigar::Ins(i) | Cigar::Diff(i) | Cigar::Equal(i) => {
-                aligned_length2 += i;
-            }
-            _ => {}
-        }
-    }
+    let (aligned_length1, alignment_columns1) = aligned_lengths(record1);
+    let (aligned_length2, alignment_columns2) = aligned_lengths(record2);
 
     let aligned = aligned_length1 + aligned_length2;
+    let alignment_columns = alignment_columns1 + alignment_columns2;
     debug!(
         "num_bases {} {}, edit distances {} {}, perc id {}, percent aligned {}",
         aligned_length1,
         aligned_length2,
         edit_distance1,
         edit_distance2,
-        1.0 - ((edit_distance1 + edit_distance2) as f32 / aligned as f32),
+        1.0 - ((edit_distance1 + edit_distance2) as f32 / alignment_columns as f32),
         aligned as f32 / ((record1.seq().len() + record2.seq().len()) as f32)
     );
 
     aligned >= min_aligned_length_pair
         && aligned as f32 / (record1.seq().len() + record2.seq().len()) as f32
             >= min_aligned_percent_pair
-        && 1.0 - ((edit_distance1 + edit_distance2) as f32 / aligned as f32)
+        && 1.0 - ((edit_distance1 + edit_distance2) as f32 / alignment_columns as f32)
             >= min_percent_identity_pair
 }
 
@@ -417,7 +418,7 @@ mod tests {
             0.0,
             0,
             250,
-            0.99,
+            0.995,
             0.0,
             true,
         ); // perc too high
@@ -517,7 +518,7 @@ mod tests {
             0.0,
             0,
             250,
-            0.99,
+            0.995,
             0.0,
             false,
         ); // perc too high
@@ -841,5 +842,65 @@ mod tests {
             sorted.read(&mut record).expect("").expect("");
             assert_eq!(i, str::from_utf8(record.qname()).unwrap());
         }
+    }
+
+    /// A 10bp read aligned as 5M2D5M with NM:2, i.e. a 2bp deletion
+    /// relative to the reference and otherwise identical.
+    fn read_with_deletion(qname: &[u8]) -> bam::Record {
+        use rust_htslib::bam::record::{Aux, CigarString};
+        let mut record = bam::Record::new();
+        record.set(
+            qname,
+            Some(&CigarString(vec![
+                Cigar::Match(5),
+                Cigar::Del(2),
+                Cigar::Match(5),
+            ])),
+            b"ACGTACGTAC",
+            &[30; 10],
+        );
+        record.set_mapq(60);
+        record.push_aux(b"NM", Aux::U8(2)).unwrap();
+        record
+    }
+
+    #[test]
+    fn test_aligned_lengths_exclude_deletions() {
+        let record = read_with_deletion(b"r1");
+        assert_eq!((10, 12), aligned_lengths(&record));
+    }
+
+    #[test]
+    fn test_single_read_with_deletion_aligned_percent_not_over_100() {
+        let record = read_with_deletion(b"r1");
+        // Aligned length is 10 (deletions don't count towards read bases)
+        assert!(single_read_passes_filter(&record, 10, 0.0, 0.0, 0));
+        assert!(!single_read_passes_filter(&record, 11, 0.0, 0.0, 0));
+        // Aligned percent is exactly 100%, not 120%
+        assert!(single_read_passes_filter(&record, 0, 0.0, 1.0, 0));
+        assert!(!single_read_passes_filter(&record, 0, 0.0, 1.01, 0));
+        // Percent identity is 1 - 2/12 = 0.8333 (deletions count as columns)
+        assert!(single_read_passes_filter(&record, 0, 0.83, 0.0, 0));
+        assert!(!single_read_passes_filter(&record, 0, 0.84, 0.0, 0));
+    }
+
+    #[test]
+    fn test_read_pair_with_deletion_consistent_with_single() {
+        let record1 = read_with_deletion(b"r1");
+        let record2 = read_with_deletion(b"r1");
+        // Aligned length 20, aligned percent 100%
+        assert!(read_pair_passes_filter(&record1, &record2, 20, 0.0, 0.0, 0));
+        assert!(!read_pair_passes_filter(
+            &record1, &record2, 21, 0.0, 0.0, 0
+        ));
+        assert!(read_pair_passes_filter(&record1, &record2, 0, 0.0, 1.0, 0));
+        assert!(!read_pair_passes_filter(
+            &record1, &record2, 0, 0.0, 1.01, 0
+        ));
+        // Percent identity is 1 - 4/24 = 0.8333, same as for each single read
+        assert!(read_pair_passes_filter(&record1, &record2, 0, 0.83, 0.0, 0));
+        assert!(!read_pair_passes_filter(
+            &record1, &record2, 0, 0.84, 0.0, 0
+        ));
     }
 }
