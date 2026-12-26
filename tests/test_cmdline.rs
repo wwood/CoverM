@@ -4456,6 +4456,85 @@ genome6~random_sequence_length_11003	0	0	0
     }
 
     #[test]
+    fn test_genome_fasta_files_exclude_supplementary() {
+        Assert::main_binary()
+            .with_args(&[
+                "genome",
+                "-m",
+                "relative_abundance",
+                "count",
+                "mean",
+                "-b",
+                "tests/data/2seqs.bad_read.1.with_supplementary.bam",
+                "--genome-fasta-files",
+                "tests/data/2seqs.fasta",
+                "--exclude-supplementary",
+                "--min-covered-fraction",
+                "0",
+            ])
+            .succeeds()
+            .stdout()
+            // Same count as without the flag, but lower mean coverage (1.7205882 without)
+            .is("Genome\t2seqs.bad_read.1.with_supplementary Relative Abundance (%)\t2seqs.bad_read.1.with_supplementary Read Count\t2seqs.bad_read.1.with_supplementary Mean\n\
+            unmapped\t0\tNA\tNA\n\
+            2seqs\t100\t20\t1.6764706\n")
+            .unwrap();
+    }
+
+    #[test]
+    fn test_genome_fasta_files_include_secondary() {
+        Assert::main_binary()
+            .with_args(&[
+                "genome",
+                "-m",
+                "relative_abundance",
+                "count",
+                "mean",
+                "anir",
+                "-b",
+                "tests/data/2seqs.bad_read.1.with_secondary.bam",
+                "--genome-fasta-files",
+                "tests/data/2seqs.fasta",
+                "--include-secondary",
+                "--min-covered-fraction",
+                "0",
+            ])
+            .succeeds()
+            .stdout()
+            // The secondary alignment adds coverage, but not to read count or ANIr
+            .is("Genome\t2seqs.bad_read.1.with_secondary Relative Abundance (%)\t2seqs.bad_read.1.with_secondary Read Count\t2seqs.bad_read.1.with_secondary Mean\t2seqs.bad_read.1.with_secondary ANIr\n\
+            unmapped\t0\tNA\tNA\tNA\n\
+            2seqs\t100\t20\t1.7205882\t0.999\n")
+            .unwrap();
+    }
+
+    #[test]
+    fn test_single_genome_include_secondary() {
+        Assert::main_binary()
+            .with_args(&[
+                "genome",
+                "-m",
+                "relative_abundance",
+                "count",
+                "mean",
+                "anir",
+                "-b",
+                "tests/data/2seqs.bad_read.1.with_secondary.bam",
+                "--single-genome",
+                "--include-secondary",
+                "--min-covered-fraction",
+                "0",
+            ])
+            .succeeds()
+            .stdout()
+            // The secondary alignment adds coverage, but not to read count or ANIr
+            .is("Genome\t2seqs.bad_read.1.with_secondary Relative Abundance (%)\t2seqs.bad_read.1.with_secondary Read Count\t2seqs.bad_read.1.with_secondary Mean\t2seqs.bad_read.1.with_secondary ANIr\n\
+            unmapped\t0\tNA\tNA\tNA\n\
+            genome1\t100\t20\t1.7205882\t0.999\n")
+            .unwrap();
+    }
+
+    #[test]
     fn test_genomes_and_contigs_with_supplementary_strobealign() {
         Assert::main_binary()
             .with_args(&[
