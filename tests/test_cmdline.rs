@@ -4428,6 +4428,34 @@ genome6~random_sequence_length_11003	0	0	0
     }
 
     #[test]
+    fn test_genome_fasta_files_no_exclude_supplementary() {
+        Assert::main_binary()
+            .with_args(&[
+                "genome",
+                "-m",
+                "relative_abundance",
+                "count",
+                "covered_bases",
+                "-b",
+                "tests/data/2seqs.bad_read.1.with_supplementary.bam",
+                "--genome-fasta-files",
+                "tests/data/2seqs.fasta",
+                "--min-covered-fraction",
+                "0",
+            ])
+            .succeeds()
+            .stdout()
+            // The supplementary alignment covers bases, but its read is counted
+            // once
+            .is("Genome\t2seqs.bad_read.1.with_supplementary Relative Abundance (%)\t2seqs.bad_read.1.with_supplementary Read Count\t2seqs.bad_read.1.with_supplementary Covered Bases\n\
+            unmapped\t0\tNA\tNA\n\
+            2seqs\t100\t20\t1799\n")
+            .stderr()
+            .contains("found 20 reads mapped out of 20 total (100.00%)")
+            .unwrap();
+    }
+
+    #[test]
     fn test_genomes_and_contigs_with_supplementary_strobealign() {
         Assert::main_binary()
             .with_args(&[
