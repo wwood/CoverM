@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix double counting of reads with supplementary alignments in `coverm genome` when genomes are given with e.g. `--genome-fasta-list` or `--genome-definition`, which inflated read counts and allowed relative abundances over 100% and negative `unmapped` values
+- Fix double counting of reads with secondary alignments in `coverm genome` when `--include-secondary` is used. Secondary alignments still contribute to coverage, but no longer to read counts, relative abundance or ANIr
 - Fix read filtering so that deletions are no longer counted as aligned bases for single reads, which allowed `--min-read-aligned-percent` values over 100% and slightly inflated `--min-read-aligned-length`. Percent identity now consistently uses alignment columns (aligned read bases plus deletions, matching how NM counts edits) for both single reads and pairs; previously pairs excluded deletions, giving slightly lower identities. Thanks Bowen Jin for the report
 - Fix `-m strobealign-aemb` with `--interleaved` reads, which were mapped as single-end because strobealign was not given `--interleaved`
 - Add `--paired-input-reads-bam` and `--single-input-reads-bam` (and `--*-list` versions) to map reads supplied in BAM format (e.g. unaligned BAM files) without first converting them to FASTA/Q. Paired reads must be interleaved, with each read immediately followed by its mate (e.g. after `samtools collate` or `samtools sort -n`); otherwise coverm exits with an error. Secondary and supplementary records are ignored

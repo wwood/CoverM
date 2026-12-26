@@ -170,8 +170,11 @@ pub fn mosdepth_genome_coverage_with_contig_names<
                 match reference_number_to_genome_index[tid as usize] {
                     None => {}
                     Some(genome_index) => {
-                        reads_mapped_in_each_genome[genome_index] += 1;
-                        num_mapped_reads_in_current_contig += 1;
+                        if !record.is_supplementary() && !record.is_secondary() {
+                            // Count each read once, via its primary alignment.
+                            reads_mapped_in_each_genome[genome_index] += 1;
+                            num_mapped_reads_in_current_contig += 1;
+                        }
                         trace!(
                             "read name {:?}",
                             std::str::from_utf8(record.qname()).unwrap()
@@ -217,7 +220,7 @@ pub fn mosdepth_genome_coverage_with_contig_names<
                         // looking at the NM tag.
                         let edit = nm(&record);
                         total_edit_distance_in_current_contig += edit;
-                        if !record.is_supplementary() && aligned_len > 0 {
+                        if !record.is_supplementary() && !record.is_secondary() && aligned_len > 0 {
                             sum_identity_in_current_contig +=
                                 (aligned_len as f64 - edit as f64) / aligned_len as f64;
                         }
@@ -674,9 +677,8 @@ pub fn mosdepth_genome_coverage<
                     "read name {:?}",
                     std::str::from_utf8(record.qname()).unwrap()
                 );
-                if !record.is_supplementary() {
-                    // Supplementary reads are marked primary, so exclude
-                    // supplementary mappings to avoid double counting.
+                if !record.is_supplementary() && !record.is_secondary() {
+                    // Count each read once, via its primary alignment.
                     num_mapped_reads_in_current_contig += 1;
                     num_mapped_reads_in_current_genome += 1;
                 }
