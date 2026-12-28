@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix `variance` (and the variance columns of `metabat` output) when a contig or genome has more than about 4.3 Gbp of coverage, where an integer overflow gave values that were wrong by orders of magnitude
 - Fix double counting of reads with supplementary alignments in `coverm genome` when genomes are given with e.g. `--genome-fasta-list` or `--genome-definition`, which inflated read counts and allowed relative abundances over 100% and negative `unmapped` values
 - Fix double counting of reads with secondary alignments in `coverm genome` when `--include-secondary` is used. Secondary alignments still contribute to coverage, but no longer to read counts, relative abundance or ANIr
 - Fix read filtering so that deletions are no longer counted as aligned bases for single reads, which allowed `--min-read-aligned-percent` values over 100% and slightly inflated `--min-read-aligned-length`. Percent identity now consistently uses alignment columns (aligned read bases plus deletions, matching how NM counts edits) for both single reads and pairs; previously pairs excluded deletions, giving slightly lower identities. Thanks Bowen Jin for the report

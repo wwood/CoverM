@@ -805,7 +805,9 @@ impl MosdepthGenomeCoverageEstimator for CoverageEstimator {
                             }
                             // Return sample variance not population variance since
                             // almost all MAGs are incomplete.
-                            (ex2 as f32 - (ex * ex) as f32 / total_bases as f32)
+                            // Square ex as f64, since it overflows a 64 bit
+                            // integer after 2^32 bases of coverage.
+                            (ex2 as f32 - (ex as f64 * ex as f64) as f32 / total_bases as f32)
                                 / (total_bases - 1) as f32
                         }
                     }
@@ -1058,5 +1060,37 @@ impl MosdepthGenomeCoverageEstimator for CoverageEstimator {
                 panic!("Strobealign AEMB does not calculate number of mapped reads")
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_variance_more_than_2_pow_32_bases_of_coverage() {
+        // Coverage alternates between 990 and 1010, except for 1kb at the start
+        // that is not covered.
+        let length = 5_000_000;
+        let uncovered = 1_000;
+        let mut ups_and_downs = vec![0; length];
+        ups_and_downs[uncovered] = 990;
+        for (i, change) in ups_and_downs.iter_mut().enumerate().skip(uncovered + 1) {
+            *change = if i % 2 == 0 { -20 } else { 20 };
+        }
+
+        let mut estimator = CoverageEstimator::new_estimator_variance(0.0, 0);
+        estimator.add_contig(&ups_and_downs, 1, 0, 0.0);
+        let variance = estimator.calculate_coverage(&[]);
+
+        let covered = (length - uncovered) as f64;
+        let n = length as f64;
+        let sum = covered * 1000.0;
+        let sum_of_squares = covered / 2.0 * (990.0 * 990.0 + 1010.0 * 1010.0);
+        let expected = (sum_of_squares - sum * sum / n) / (n - 1.0);
+        assert!(
+            (variance as f64 - expected).abs() < 0.001 * expected,
+            "expected {expected}, found {variance}"
+        );
     }
 }
