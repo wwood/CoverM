@@ -145,6 +145,10 @@ fn nm(record: &rust_htslib::bam::Record) -> u64 {
             rust_htslib::bam::record::Aux::U8(v) => v as u64,
             rust_htslib::bam::record::Aux::U16(v) => v as u64,
             rust_htslib::bam::record::Aux::U32(v) => v as u64,
+            // The SAM spec allows any integer type for NM, and some aligners write a signed one.
+            rust_htslib::bam::record::Aux::I8(v) if v >= 0 => v as u64,
+            rust_htslib::bam::record::Aux::I16(v) if v >= 0 => v as u64,
+            rust_htslib::bam::record::Aux::I32(v) if v >= 0 => v as u64,
             _ => panic!(
                 "Unexpected data type of NM aux tag, found {:?} from record {:?}",
                 value, record
@@ -180,5 +184,31 @@ fn aux_as(record: &rust_htslib::bam::Record) -> i64 {
                 e
             )
         }
+    }
+}
+
+#[cfg(test)]
+mod nm_tests {
+    use super::*;
+    use rust_htslib::bam::record::{Aux, Record};
+
+    fn record_with_nm(value: Aux) -> Record {
+        let mut record = Record::new();
+        record.push_aux(b"NM", value).unwrap();
+        record
+    }
+
+    #[test]
+    fn test_nm_accepts_signed_integer_types() {
+        assert_eq!(nm(&record_with_nm(Aux::I8(2))), 2);
+        assert_eq!(nm(&record_with_nm(Aux::I16(300))), 300);
+        assert_eq!(nm(&record_with_nm(Aux::I32(70000))), 70000);
+    }
+
+    #[test]
+    fn test_nm_accepts_unsigned_integer_types() {
+        assert_eq!(nm(&record_with_nm(Aux::U8(2))), 2);
+        assert_eq!(nm(&record_with_nm(Aux::U16(300))), 300);
+        assert_eq!(nm(&record_with_nm(Aux::U32(70000))), 70000);
     }
 }
